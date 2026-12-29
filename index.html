@@ -5,14 +5,16 @@
 </style></head><body>
 <header><h1>Cinémathèque 56</h1><span class="version">iOS · Web</span></header>
 <div id="connection" role="status" style="font-size:12px;color:var(--muted);margin:-8px 0 12px">Initialisation du catalogue…</div>
-<div class="toolbar"><input id="search" placeholder="Rechercher un titre…"><button id="add" class="primary">＋ Ajouter</button></div>
+<div class="toolbar"><input id="search" placeholder="Rechercher un titre…"><button id="adminBtn">Administration</button><button id="add" class="primary hidden">＋ Ajouter</button></div>
 <div class="filters"><button data-filter="all" class="active">Tout voir</button><button data-filter="DVD">DVD</button><button data-filter="Blu-ray">Blu-ray</button><button data-filter="4K UHD">4K</button><button data-filter="CD">CD</button><button data-filter="Vinyle" class="separator">Vinyle</button></div>
-<div class="toolbar"><button id="export">Exporter JSON</button><button id="import">Importer JSON</button><input id="file" type="file" accept="application/json" class="hidden"></div>
+<div id="adminTools" class="toolbar hidden"><button id="export">Exporter JSON</button><button id="import">Importer JSON</button><input id="file" type="file" accept="application/json" class="hidden"></div>
 <main id="grid" class="grid"><div class="empty">Catalogue vide<br>Ajoute ton premier film ou vinyle.</div></main>
+<div id="loginModal" class="modal"><form id="loginForm" class="dialog"><h2>Administration</h2><p>Entrez le mot de passe pour gérer le catalogue.</p><input id="adminPassword" type="password" inputmode="numeric" placeholder="Mot de passe" autocomplete="current-password" required><div class="actions"><button type="button" id="loginCancel">Annuler</button><button class="primary" type="submit">Déverrouiller</button></div><div id="loginError" class="hidden" style="color:#e59b9b;font-size:13px">Mot de passe incorrect.</div></form></div>
 <div id="modal" class="modal"><form id="form" class="dialog"><h2 id="modalTitle">Ajouter une entrée</h2><input id="title" placeholder="Titre" required><select id="format"><option>DVD</option><option>Blu-ray</option><option>4K UHD</option><option>CD</option><option>Vinyle</option></select><div class="actions"><button type="button" id="cancel">Annuler</button><button class="primary" type="submit">Enregistrer</button></div></form></div>
 <script>
 const KEY='cine56-ios-catalog-v1',DB='cine56-ios-db',STORE='catalog';
-let items=[],filter='all',editing=-1,db=null;
+let items=[],filter='all',editing=-1,db=null,adminUnlocked=false;
+const ADMIN_PASSWORD="1980";
 const $=id=>document.getElementById(id);
 function openDB(){return new Promise((resolve,reject)=>{const r=indexedDB.open(DB,1);r.onupgradeneeded=()=>{if(!r.result.objectStoreNames.contains(STORE))r.result.createObjectStore(STORE)};r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error)})}
 function readDB(){return new Promise((resolve,reject)=>{const r=db.transaction(STORE,'readonly').objectStore(STORE).get('items');r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error)})}
@@ -23,12 +25,16 @@ function updateConnection(){$('connection').textContent=navigator.onLine?'En lig
 function render(){const q=$('search').value.trim().toLocaleLowerCase('fr');let found=items.map((x,i)=>({...x,i})).filter(x=>(filter==='all'?true:x.format===filter)&&(String(x.title||'')+' '+String(x.artist||'')+' '+String(x.genre||'')).toLocaleLowerCase('fr').includes(q));$('grid').innerHTML=found.length?found.map(x=>'<article class="item" data-i="'+x.i+'"><div class="cover '+(x.format==='Vinyle'?'vinyl':'')+'">Pochette à ajouter</div><div class="info"><div class="name">'+escapeHtml(x.title)+'</div>'+(x.artist?'<div class="artist">'+escapeHtml(x.artist)+'</div>':'')+(x.genre?'<div class="genre">'+escapeHtml(x.genre)+'</div>':'')+'<div class="kind">'+escapeHtml(x.format)+'</div></div></article>').join(''):'<div class="empty">Aucun résultat.</div>'}
 function escapeHtml(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
 $('search').addEventListener('input',render);document.querySelectorAll('[data-filter]').forEach(b=>b.onclick=()=>{filter=b.dataset.filter;document.querySelectorAll('[data-filter]').forEach(x=>x.classList.toggle('active',x===b));render()});
-$('add').onclick=()=>{editing=-1;$('form').reset();$('modalTitle').textContent='Ajouter une entrée';$('modal').style.display='flex'};$('cancel').onclick=()=>$('modal').style.display='none';
+function updateAdminUI(){$('add').classList.toggle('hidden',!adminUnlocked);$('adminTools').classList.toggle('hidden',!adminUnlocked);$('adminBtn').textContent=adminUnlocked?'Quitter admin':'Administration';}
+$('adminBtn').onclick=()=>{if(adminUnlocked){adminUnlocked=false;updateAdminUI();return;}$('adminPassword').value='';$('loginError').classList.add('hidden');$('loginModal').style.display='flex';};
+$('loginCancel').onclick=()=>$('loginModal').style.display='none';
+$('loginForm').onsubmit=e=>{e.preventDefault();if($('adminPassword').value===ADMIN_PASSWORD){adminUnlocked=true;$('loginModal').style.display='none';updateAdminUI();}else{$('loginError').classList.remove('hidden');$('adminPassword').select();}};
+$('add').onclick=()=>{if(!adminUnlocked)return;editing=-1;$('form').reset();$('modalTitle').textContent='Ajouter une entrée';$('modal').style.display='flex'};$('cancel').onclick=()=>$('modal').style.display='none';
 $('form').onsubmit=async e=>{e.preventDefault();const x=editing<0?{title:$('title').value.trim(),format:$('format').value}:{...items[editing],title:$('title').value.trim(),format:$('format').value};if(!x.title)return;if(editing<0)items.push(x);else items[editing]=x;await persist();$('modal').style.display='none'};
-$('grid').onclick=async e=>{const el=e.target.closest('[data-i]');if(!el)return;const i=+el.dataset.i;if(confirm(items[i].title+'\n\nOK : modifier · Annuler : supprimer')){editing=i;$('title').value=items[i].title;$('format').value=items[i].format;$('modalTitle').textContent='Modifier';$('modal').style.display='flex'}else if(confirm('Supprimer cette entrée ?')){items.splice(i,1);await persist()}};
+$('grid').onclick=async e=>{const el=e.target.closest('[data-i]');if(!el||!adminUnlocked)return;const i=+el.dataset.i;if(confirm(items[i].title+'\n\nOK : modifier · Annuler : supprimer')){editing=i;$('title').value=items[i].title;$('format').value=items[i].format;$('modalTitle').textContent='Modifier';$('modal').style.display='flex'}else if(confirm('Supprimer cette entrée ?')){items.splice(i,1);await persist()}};
 $('export').onclick=()=>{const a=document.createElement('a'),url=URL.createObjectURL(new Blob([JSON.stringify(items,null,2)],{type:'application/json'}));a.href=url;a.download='cine56-ios.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)};
 $('import').onclick=()=>$('file').click();$('file').onchange=async e=>{try{const d=JSON.parse(await e.target.files[0].text());if(!Array.isArray(d)||!d.every(x=>x&&typeof x.title==='string'&&typeof x.format==='string'))throw Error();const cdCount=d.filter(x=>x.format==='CD').length;if(confirm(d.length+' entrées détectées ('+cdCount+' CD). Fusionner avec le catalogue actuel ? OK = fusionner, Annuler = remplacer'))items.push(...d);else items=d;await persist()}catch{alert('Fichier JSON invalide')}e.target.value=''};
 window.addEventListener('online',updateConnection);window.addEventListener('offline',updateConnection);
 if('serviceWorker'in navigator)window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js').catch(()=>{}));
-init();
+updateAdminUI();init();
 </script></body></html>
