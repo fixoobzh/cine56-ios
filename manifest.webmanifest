@@ -1,0 +1,9 @@
+{
+  "name": "Cinémathèque 56",
+  "short_name": "Ciné 56",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#151c24",
+  "theme_color": "#263746",
+  "icons": []
+}
